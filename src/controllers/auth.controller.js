@@ -1,27 +1,25 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const pool = require('../config/database');
+const { User } = require('../models');
 
 const login = async (req, res, next) => {
   try {
     const { username, password } = req.body;
+    
+    const user = await sequelize.models.user.findOne({
+      where: { username },
+      include: [{
+        model: sequelize.models.role,
+        as: 'roles',
+        through: { attributes: [] }, // Exclude junction table attributes
+        where: { is_active: true },
+        required: false, // Allow users without roles
+      }],
+    });
 
-    const [rows] = await pool.query(`
-      SELECT
-        u.id, u.username, u.full_name, u.email, u.password, u.is_active,
-        r.id   AS role_id,
-        r.name AS role_name
-      FROM users u
-      LEFT JOIN user_roles ur ON ur.user_id = u.id
-      LEFT JOIN roles r ON r.id = ur.role_id AND r.is_active = 1
-      WHERE u.username = ?
-    `, [username]);
-
-    if (!rows.length) {
+    if (!user) {
       return res.status(401).json({ success: false, message: 'Username atau password salah.' });
     }
-
-    const user = rows[0];
 
     if (!user.is_active) {
       return res.status(403).json({ success: false, message: 'Akun Anda tidak aktif. Hubungi administrator.' });
@@ -32,9 +30,7 @@ const login = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Username atau password salah.' });
     }
 
-    const roles = rows
-      .filter(r => r.role_id !== null)
-      .map(r => ({ id: r.role_id, name: r.role_name }));
+    const roles = user.roles.map(role => ({ id: role.id, name: role.name }));
 
     const userInfo = {
       id:        user.id,
@@ -107,6 +103,7 @@ const selectRole = async (req, res, next) => {
     next(err);
   }
 };
+
 
 const me = async (req, res, next) => {
   try {
